@@ -2986,7 +2986,7 @@
         const photoIds = Array.isArray(rec.photos) ? rec.photos : [];
         let locHtml;
         if (located) {
-          locHtml = `<span class="text-sky-300">📍${formatLatLon(rec.lat, rec.lon)}</span>${Number.isFinite(rec.locAcc) ? `<span class="text-slate-500"> ±${rec.locAcc}m</span>` : ''}`;
+          locHtml = '';   // 緯度経度・誤差は履歴には出さず、📍地図を開いたときだけ表示
         } else if (pendingLoc.has(rec.timestamp)) {
           locHtml = '<span class="text-amber-400">📍位置取得中…</span>';
         } else {
@@ -3012,7 +3012,7 @@
                 <span>${rec.timeStr}</span>
                 ${rec.note ? `<span class="text-slate-300 bg-slate-800 px-1 rounded">${escapeHtml(rec.note)}</span>` : ''}
               </div>
-              <div class="text-[11px] font-mono mt-0.5">${locHtml}</div>
+              ${locHtml ? `<div class="text-[11px] font-mono mt-0.5">${locHtml}</div>` : ''}
               ${photoIds.length ? `<div class="flex items-center gap-1 mt-1">${photoIds.slice(0, 4).map((pid, i) => `<button type="button" data-photo-rec="${rec.id}" data-photo-idx="${i}" class="w-10 h-10 rounded border border-slate-700 overflow-hidden bg-slate-800 flex-shrink-0" aria-label="写真を拡大"><img data-thumb-id="${pid}" alt="" class="w-full h-full object-cover"></button>`).join('')}${photoIds.length > 4 ? `<button type="button" data-photo-rec="${rec.id}" data-photo-idx="4" class="text-[10px] text-slate-400 font-mono px-1">+${photoIds.length - 4}</button>` : ''}</div>` : ''}
             </div>
           </div>
@@ -3584,15 +3584,22 @@
 
     /* 測定データから参照されなくなった写真を削除 */
     let gcRunning = false;
+    let photoGcPaused = false;   // バックアップ復元中は掃除しない
     async function gcPhotos() {
-      if (!workspaceReady || gcRunning || !window.indexedDB) return;
+      if (!workspaceReady || gcRunning || photoGcPaused || !window.indexedDB) return;
       gcRunning = true;
       try {
         const keys = await allPhotoKeys();
         const used = new Set();
         state.records.forEach(r => (r.photos || []).forEach(id => used.add(id)));
+        const now = Date.now();
         for (const k of keys) {
-          if (!used.has(k)) { await deletePhoto(k); forgetPhotoUrl(k); }
+          if (photoGcPaused) break;
+          if (used.has(k)) continue;
+          // 追加直後の写真 (他タブ/他ウィンドウで撮影中など) は消さない: IDの時刻部分で10分以内か判定
+          const t = parseInt(String(k).slice(1, 9), 36);
+          if (Number.isFinite(t) && now - t < 10 * 60 * 1000) continue;
+          await deletePhoto(k); forgetPhotoUrl(k);
         }
       } catch (err) {
         console.warn('Photo gc failed:', err);
@@ -4627,6 +4634,7 @@
             throw new Error('Invalid backup format');
           }
           if (Array.isArray(parsed.records)) {
+            photoGcPaused = true;
             await importPhotosMap(parsed.photos);
             await pruneMissingPhotoRefs(parsed.records);
             state.records = parsed.records;
@@ -4657,6 +4665,7 @@
         } catch (err) {
           showToast('バックアップファイルの読み込みに失敗しました', 'error');
         } finally {
+          photoGcPaused = false;
           inputBackupImport.value = '';
         }
       };
@@ -4673,6 +4682,7 @@
     window.addEventListener('DOMContentLoaded', () => {
       restoreWorkspace();
       workspaceReady = true;
+      setTimeout(gcPhotos, 5000);   // 起動時に、参照されていない古い写真を掃除
       loadGroups();
       loadSavedRecords();
       loadSavedTheme();
