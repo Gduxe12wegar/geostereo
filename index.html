@@ -21,6 +21,28 @@
       --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     }
 
+
+    /* ===== 起動スプラッシュ (約0.5秒) ===== */
+    #splash {
+      position: fixed; inset: 0; z-index: 9999;
+      background: #080c14;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      animation: splash-out 0.2s ease-in 0.95s forwards;
+      pointer-events: none;
+    }
+    #splash .splash-logo { width: 88px; height: 88px; animation: splash-pop 0.6s cubic-bezier(.2,.9,.3,1.2) both; }
+    #splash .splash-arc { stroke-dasharray: 100; stroke-dashoffset: 100; animation: splash-draw 0.45s ease-out 0.05s forwards; }
+    #splash .splash-pole { transform-origin: 37px 38px; animation: splash-pole 0.25s cubic-bezier(.2,.9,.3,1.6) 0.35s both; }
+    #splash .splash-name { color: #e2e8f0; font: 700 20px/1 var(--font-sans); letter-spacing: -0.01em; animation: splash-pop 0.5s ease-out 0.1s both; }
+    @keyframes splash-pop  { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
+    @keyframes splash-draw { to { stroke-dashoffset: 0; } }
+    @keyframes splash-pole { from { opacity: 0; transform: scale(0); } to { opacity: 1; transform: scale(1); } }
+    @keyframes splash-out  { to { opacity: 0; visibility: hidden; } }
+    @media (prefers-reduced-motion: reduce) {
+      #splash, #splash * { animation-duration: 0.01s !important; animation-delay: 0s !important; }
+      #splash { animation-delay: 0.95s !important; }
+    }
+
     body {
       font-family: var(--font-sans);
       background-color: #080c14;
@@ -166,6 +188,32 @@
   </style>
 </head>
 <body class="light-mode min-h-screen flex flex-col justify-between selection:bg-cyan-500 selection:text-black">
+
+  <!-- 起動スプラッシュ -->
+  <div id="splash" aria-hidden="true">
+    <svg class="splash-logo" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect width="100" height="100" rx="18" fill="#080c14"/>
+      <circle cx="50" cy="50" r="37" stroke="#22d3ee" stroke-width="5.5"/>
+      <g stroke="#475569" stroke-width="3.6">
+        <line x1="50" y1="10.5" x2="50" y2="89.5"/>
+        <line x1="10.5" y1="50" x2="89.5" y2="50"/>
+        <line x1="22.1" y1="22.1" x2="77.9" y2="77.9"/>
+        <line x1="77.9" y1="22.1" x2="22.1" y2="77.9"/>
+      </g>
+      <path class="splash-arc" pathLength="100" d="M 68.5 13 C 36 21, 36 79, 68.5 87" stroke="#3b82f6" stroke-width="5.8" fill="none"/>
+      <circle class="splash-pole" cx="37" cy="38" r="6.8" fill="#f43f5e" stroke="#ffffff" stroke-width="2.2"/>
+    </svg>
+    <div class="splash-name">GeoStereo</div>
+  </div>
+  <script>
+    (function () {
+      var el = document.getElementById('splash');
+      if (!el) return;
+      var rm = function () { if (el && el.parentNode) el.parentNode.removeChild(el); };
+      el.addEventListener('animationend', function (e) { if (e.target === el && e.animationName === 'splash-out') rm(); });
+      setTimeout(rm, 2000); // 保険: 万一アニメが走らなくても必ず消す
+    })();
+  </script>
 
   <header id="app-header" class="bg-slate-900/95 backdrop-blur-md border-b border-slate-800 sticky top-0 z-30 px-3 pb-2">
     <div class="max-w-2xl mx-auto flex items-center justify-between gap-2">
@@ -521,7 +569,7 @@
       </div>
     </section>
 
-    <footer class="text-center text-[10px] text-slate-500 py-2 select-none">GeoStereo Made by Yuta Ichizawa Ver. 0.1.1</footer>
+    <footer class="text-center text-[10px] text-slate-500 py-2 select-none">GeoStereo — Built by Yuta Ichizawa with Claude (Ver. 1.0.0)</footer>
 
   </main>
 
