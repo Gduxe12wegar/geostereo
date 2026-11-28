@@ -158,6 +158,11 @@
     #leaflet-map { background: #e2e8f0; }
     #leaflet-map.leaflet-container { font-family: var(--font-sans); user-select: none; -webkit-user-select: none; }
     #leaflet-map .leaflet-control-attribution { font-size: 9px; }
+    /* 走向傾斜記号 (T字マーク) */
+    .strike-dip-icon { background: none !important; border: none !important; pointer-events: none !important; overflow: visible; }
+    .strike-dip-icon svg { overflow: visible; pointer-events: none; display: block; }
+    .strike-dip-icon .hit { pointer-events: all; cursor: pointer; }
+    #leaflet-map.sd-hide-labels .sd-label { display: none; }
   </style>
 </head>
 <body class="light-mode min-h-screen flex flex-col justify-between selection:bg-cyan-500 selection:text-black">
@@ -846,7 +851,7 @@
           </div>
           <div class="min-w-0">
             <h3 class="text-sm font-bold text-white truncate">測定地点の地図</h3>
-            <p class="text-[10px] text-slate-400 truncate">マーカーをタップで測定値を表示</p>
+            <p class="text-[10px] text-slate-400 truncate">走向傾斜記号をタップで測定値を表示</p>
           </div>
         </div>
         <button id="btn-close-map" type="button" class="text-slate-400 hover:text-white px-1.5 text-xl leading-none">&times;</button>
@@ -877,6 +882,64 @@
         <a id="map-link-google" href="#" target="_blank" rel="noopener noreferrer" class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-center transition">Googleマップで開く</a>
       </div>
     </div>
+  </div>
+
+  <!-- 露頭写真モーダル (履歴の📷ボタンから起動) -->
+  <div id="photo-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 hidden">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-xl w-full p-3 sm:p-4 shadow-2xl max-h-[94vh] flex flex-col gap-2.5 overflow-hidden">
+      <div class="flex items-center justify-between pb-2 border-b border-slate-800 gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-cyan-500 to-sky-600 flex items-center justify-center flex-shrink-0 shadow">
+            <span class="text-white keep-white"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg></span>
+          </div>
+          <div class="min-w-0">
+            <h3 id="photo-modal-title" class="text-sm font-bold text-white truncate">露頭写真</h3>
+            <p id="photo-modal-sub" class="text-[10px] text-slate-400 truncate font-mono"></p>
+          </div>
+        </div>
+        <button id="btn-close-photo" type="button" class="text-slate-400 hover:text-white px-1.5 text-xl leading-none">&times;</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 text-[12px] font-semibold">
+        <button id="btn-photo-camera" type="button" class="py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 active:scale-95 text-white keep-white transition flex items-center justify-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          写真を撮る
+        </button>
+        <button id="btn-photo-library" type="button" class="py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 border border-slate-700 transition flex items-center justify-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+          ライブラリから選択
+        </button>
+      </div>
+      <input id="input-photo-camera" type="file" accept="image/*" capture="environment" class="hidden">
+      <input id="input-photo-library" type="file" accept="image/*" multiple class="hidden">
+
+      <div id="photo-busy" class="hidden text-[11px] text-amber-400 text-center">写真を処理しています…</div>
+
+      <div class="overflow-y-auto min-h-[8rem]">
+        <div id="photo-empty" class="py-8 text-center text-[11px] text-slate-500 leading-relaxed">
+          まだ写真がありません。<br>露頭の状況を「写真を撮る」か「ライブラリから選択」で追加できます。
+        </div>
+        <div id="photo-grid" class="grid grid-cols-3 gap-1.5"></div>
+      </div>
+      <p class="text-[10px] text-slate-500 leading-snug">写真はこの端末内に保存され、バックアップ(.json)にも含まれます。サムネイルをタップで拡大表示できます。</p>
+    </div>
+  </div>
+
+  <!-- 写真ビューア (拡大表示) -->
+  <div id="photo-viewer" class="fixed inset-0 z-[60] bg-black/95 flex flex-col hidden" style="padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);">
+    <div class="flex items-center justify-between px-3 py-2 text-white keep-white">
+      <div id="photo-viewer-count" class="text-xs font-mono"></div>
+      <div class="flex items-center gap-3">
+        <button id="btn-photo-delete" type="button" class="text-rose-300 hover:text-rose-200 text-xs font-semibold px-2 py-1 rounded border border-rose-400/50">削除</button>
+        <button id="btn-photo-viewer-close" type="button" class="text-white keep-white text-2xl leading-none px-2">&times;</button>
+      </div>
+    </div>
+    <div class="relative flex-1 min-h-0 flex items-center justify-center">
+      <img id="photo-viewer-img" alt="露頭写真" class="max-w-full max-h-full object-contain select-none" draggable="false">
+      <button id="btn-photo-prev" type="button" class="absolute left-1 top-1/2 -translate-y-1/2 w-10 h-14 rounded-lg bg-black/40 text-white keep-white text-2xl" aria-label="前の写真">&#8249;</button>
+      <button id="btn-photo-next" type="button" class="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-14 rounded-lg bg-black/40 text-white keep-white text-2xl" aria-label="次の写真">&#8250;</button>
+    </div>
+    <div id="photo-viewer-caption" class="px-3 py-2 text-[11px] font-mono text-center" style="color:#cbd5e1;"></div>
   </div>
 
   <!-- 4. Toast Notification element -->
@@ -1018,6 +1081,7 @@
       } catch (err) {
         console.warn('Local save failed:', err);
       }
+      if (typeof gcPhotos === 'function') gcPhotos();
     }
 
     function scheduleSave() {
@@ -2889,6 +2953,7 @@
         lon: null,
         locAcc: null,
         locTime: null,
+        photos: [],
         note: note
       };
 
@@ -2918,6 +2983,7 @@
       [...state.records].reverse().forEach(rec => {
         const g = groups[rec.group] || { color: '#94a3b8', label: rec.groupLabel || rec.group };
         const located = hasLocation(rec);
+        const photoIds = Array.isArray(rec.photos) ? rec.photos : [];
         let locHtml;
         if (located) {
           locHtml = `<span class="text-sky-300">📍${formatLatLon(rec.lat, rec.lon)}</span>${Number.isFinite(rec.locAcc) ? `<span class="text-slate-500"> ±${rec.locAcc}m</span>` : ''}`;
@@ -2947,9 +3013,11 @@
                 ${rec.note ? `<span class="text-slate-300 bg-slate-800 px-1 rounded">${escapeHtml(rec.note)}</span>` : ''}
               </div>
               <div class="text-[11px] font-mono mt-0.5">${locHtml}</div>
+              ${photoIds.length ? `<div class="flex items-center gap-1 mt-1">${photoIds.slice(0, 4).map((pid, i) => `<button type="button" data-photo-rec="${rec.id}" data-photo-idx="${i}" class="w-10 h-10 rounded border border-slate-700 overflow-hidden bg-slate-800 flex-shrink-0" aria-label="写真を拡大"><img data-thumb-id="${pid}" alt="" class="w-full h-full object-cover"></button>`).join('')}${photoIds.length > 4 ? `<button type="button" data-photo-rec="${rec.id}" data-photo-idx="4" class="text-[10px] text-slate-400 font-mono px-1">+${photoIds.length - 4}</button>` : ''}</div>` : ''}
             </div>
           </div>
           <div class="flex items-center gap-0.5 flex-shrink-0">
+            <button type="button" data-photo-open="${rec.id}" class="relative p-1.5 rounded ${photoIds.length ? 'text-cyan-400 hover:text-cyan-300' : 'text-slate-400 hover:text-cyan-300'}" title="露頭の写真 (撮影 / ライブラリ)" aria-label="露頭の写真"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>${photoIds.length ? `<span class="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-cyan-600 text-white keep-white text-[9px] font-bold leading-[14px] text-center">${photoIds.length}</span>` : ''}</button>
             ${located ? `<button type="button" data-map-id="${rec.id}" class="btn-map-rec text-sky-400 hover:text-sky-300 p-1.5 rounded" title="地図で測定場所を表示" aria-label="地図で測定場所を表示"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg></button>` : ''}
             <button data-id="${rec.id}" class="btn-delete-rec text-slate-500 hover:text-red-400 p-1 rounded">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -2961,6 +3029,7 @@
         recordContainer.appendChild(card);
       });
       recordContainer.scrollTop = prevScroll;
+      hydratePhotoThumbs();
 
       document.querySelectorAll('.btn-delete-rec').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -3135,7 +3204,69 @@
       if (mapState.map) return;
       mapState.map = window.L.map('leaflet-map', { zoomControl: true, worldCopyJump: true, minZoom: 2 });
       mapState.map.setView([36.5, 138], 5);
+      mapState.map.on('zoomend', updateMapLabelVisibility);
       setMapLayer(mapState.layerKey || 'gsi');
+    }
+
+    /* 走向傾斜記号: 走向方向の長線 + 傾斜方向へ伸びる短線(T字) + 走向・傾斜の数値。北が上の地図に合わせて回転 */
+    function strikeDipIcon(rec, color, selected) {
+      const L = window.L;
+      const SZ = 96, C = SZ / 2;
+      const rad = a => a * Math.PI / 180;
+      const dir = a => [Math.sin(rad(a)), -Math.cos(rad(a))];   // 方位角 -> 画面ベクトル (北=上)
+      const strike = Number(rec.strike) || 0;
+      const dd = Number.isFinite(rec.dipDir) ? rec.dipDir : (strike + 90) % 360;
+      const dip = Number(rec.dip) || 0;
+      const Ls = selected ? 25 : 21;     // 走向線の半長
+      const Lt = selected ? 12 : 10;     // 傾斜ティックの長さ
+      const u = dir(strike), v = dir(dd);
+      const pt = (vec, d, off = [0, 0]) => [C + vec[0] * d + off[0], C + vec[1] * d + off[1]];
+      const f = n => n.toFixed(1);
+
+      const a = pt(u, -Ls), b = pt(u, Ls);
+      const tickEnd = pt(v, Lt);
+      const tickBack = pt(v, -Lt);
+      const flat = dip <= 2, vertical = dip >= 88;
+
+      const casing = selected ? '#fbbf24' : '#ffffff';
+      const cw = selected ? 7 : 5;
+      let shapes = '';
+      shapes += `<line x1="${f(a[0])}" y1="${f(a[1])}" x2="${f(b[0])}" y2="${f(b[1])}" stroke="${casing}" stroke-width="${cw}" stroke-linecap="round"/>`;
+      if (!flat) shapes += `<line x1="${C}" y1="${C}" x2="${f(tickEnd[0])}" y2="${f(tickEnd[1])}" stroke="${casing}" stroke-width="${cw}" stroke-linecap="round"/>`;
+      if (vertical) shapes += `<line x1="${C}" y1="${C}" x2="${f(tickBack[0])}" y2="${f(tickBack[1])}" stroke="${casing}" stroke-width="${cw}" stroke-linecap="round"/>`;
+      shapes += `<line x1="${f(a[0])}" y1="${f(a[1])}" x2="${f(b[0])}" y2="${f(b[1])}" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>`;
+      if (!flat) shapes += `<line x1="${C}" y1="${C}" x2="${f(tickEnd[0])}" y2="${f(tickEnd[1])}" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>`;
+      if (vertical) shapes += `<line x1="${C}" y1="${C}" x2="${f(tickBack[0])}" y2="${f(tickBack[1])}" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>`;
+      if (flat) shapes += `<circle cx="${C}" cy="${C}" r="5" fill="#fff" stroke="${color}" stroke-width="2.6"/>`;
+      else shapes += `<circle cx="${C}" cy="${C}" r="2.4" fill="${color}" stroke="#fff" stroke-width="1"/>`;
+
+      // 数値ラベル (常に水平な文字)。ラベル位置の向きで文字の寄せ方を変える
+      const label = (vec, dist, text) => {
+        const x = C + vec[0] * dist, y = C + vec[1] * dist + vec[1] * 3;
+        const anchor = vec[0] > 0.35 ? 'start' : (vec[0] < -0.35 ? 'end' : 'middle');
+        return `<text class="sd-label" x="${f(x)}" y="${f(y)}" text-anchor="${anchor}" dominant-baseline="central" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#0f172a" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">${text}</text>`;
+      };
+      // 走向ラベルは走向線の右側(または上側)の端に置く
+      let e = u;
+      if (u[0] < -0.01 || (Math.abs(u[0]) <= 0.01 && u[1] > 0)) e = [-u[0], -u[1]];
+      shapes += label(e, Ls + 5, `${formatAngle3(strike)}°`);
+      shapes += label(v, Lt + 5, `${Math.round(dip)}°`);
+
+      shapes += `<circle class="hit" cx="${C}" cy="${C}" r="15" fill="transparent"/>`;
+      shapes += `<line class="hit" x1="${f(a[0])}" y1="${f(a[1])}" x2="${f(b[0])}" y2="${f(b[1])}" stroke="transparent" stroke-width="14" stroke-linecap="round"/>`;
+
+      return L.divIcon({
+        className: 'strike-dip-icon',
+        html: `<svg width="${SZ}" height="${SZ}" viewBox="0 0 ${SZ} ${SZ}" xmlns="http://www.w3.org/2000/svg">${shapes}</svg>`,
+        iconSize: [SZ, SZ],
+        iconAnchor: [C, C],
+        tooltipAnchor: [0, -(Ls + 6)]
+      });
+    }
+
+    function updateMapLabelVisibility() {
+      if (!mapState.map) return;
+      document.getElementById('leaflet-map').classList.toggle('sd-hide-labels', mapState.map.getZoom() < 14);
     }
 
     function mapGroupOf(rec) {
@@ -3162,7 +3293,7 @@
         mapCopyBtn.classList.remove('opacity-40');
       } else {
         mapInfoEl.innerHTML = `<div>位置情報のある測定 <b class="text-white">${total}</b> 地点</div>
-          <div class="text-[10px] text-slate-500">マーカーをタップすると測定値と座標を表示します</div>`;
+          <div class="text-[10px] text-slate-500">走向傾斜記号をタップすると測定値と座標を表示します (北が上)</div>`;
         mapGoogleLink.href = '#';
         mapGoogleLink.classList.add('opacity-40', 'pointer-events-none');
         mapCopyBtn.disabled = true;
@@ -3177,12 +3308,12 @@
 
       mapState.markers.forEach((v, k) => {
         const sel = (k === key);
-        v.marker.setStyle({ radius: sel ? 11 : 7, weight: sel ? 3 : 2, color: sel ? '#fbbf24' : '#ffffff' });
+        v.marker.setIcon(strikeDipIcon(v.rec, mapGroupOf(v.rec).color, sel));
+        v.marker.setZIndexOffset(sel ? 1000 : 0);
         v.marker.unbindTooltip();
         if (sel) {
           const g = mapGroupOf(v.rec);
-          v.marker.bindTooltip(`${escapeHtml(g.label)} #${v.rec.id}`, { permanent: true, direction: 'top', offset: [0, -10] });
-          v.marker.bringToFront();
+          v.marker.bindTooltip(`${escapeHtml(g.label)} #${v.rec.id}`, { permanent: true, direction: 'top', offset: [0, 0] });
         }
       });
 
@@ -3210,13 +3341,14 @@
 
       state.records.filter(hasLocation).forEach(rec => {
         const g = mapGroupOf(rec);
-        const marker = L.circleMarker([rec.lat, rec.lon], {
-          radius: 7, color: '#ffffff', weight: 2, fillColor: g.color, fillOpacity: 0.95
+        const marker = L.marker([rec.lat, rec.lon], {
+          icon: strikeDipIcon(rec, g.color, false), keyboard: false
         });
         marker.on('click', () => applyMapSelection(rec.timestamp, false));
         marker.addTo(mapState.group);
         mapState.markers.set(rec.timestamp, { marker, rec });
       });
+      updateMapLabelVisibility();
     }
 
     function fitAllMarkers() {
@@ -3308,6 +3440,18 @@
 
     // 履歴リスト内のボタン (地図表示 / 現在地の付与)
     recordContainer.addEventListener('click', (e) => {
+      const photoOpen = e.target.closest('[data-photo-open]');
+      if (photoOpen) {
+        const rec = state.records.find(r => r.id === parseInt(photoOpen.getAttribute('data-photo-open'), 10));
+        if (rec) openPhotoModal(rec);
+        return;
+      }
+      const photoThumb = e.target.closest('[data-photo-rec]');
+      if (photoThumb) {
+        const rec = state.records.find(r => r.id === parseInt(photoThumb.getAttribute('data-photo-rec'), 10));
+        if (rec) openPhotoViewer(rec, parseInt(photoThumb.getAttribute('data-photo-idx'), 10) || 0);
+        return;
+      }
       const mapBtn = e.target.closest('[data-map-id]');
       if (mapBtn) {
         openMapModal(parseInt(mapBtn.getAttribute('data-map-id'), 10));
@@ -3319,6 +3463,339 @@
         if (rec) acquireLocationFor(rec, true);
       }
     });
+
+
+    /* =========================================================================
+       露頭写真 (カメラ撮影 / ライブラリから選択)
+       ・写真本体は容量が大きいため IndexedDB に保存 (localStorage には写真IDだけ)
+       ・保存時に長辺1600pxへ縮小 (JPEG) + 一覧用サムネイルを生成
+       ・バックアップ(.json)に写真も含め、復元時に IndexedDB へ書き戻す
+       ・測定データを消すと、参照されなくなった写真も自動で削除
+       ========================================================================= */
+    let workspaceReady = false;
+    const PHOTO_DB_NAME = 'geostereo_photos_v1';
+    const PHOTO_STORE = 'photos';
+    const PHOTO_MAX_SIDE = 1600;
+    const PHOTO_THUMB_SIDE = 180;
+    let photoDbPromise = null;
+    const photoThumbUrls = new Map();   // id -> objectURL (サムネイル)
+
+    function openPhotoDb() {
+      if (photoDbPromise) return photoDbPromise;
+      photoDbPromise = new Promise((resolve, reject) => {
+        if (!window.indexedDB) { reject(new Error('IndexedDB unavailable')); return; }
+        const req = indexedDB.open(PHOTO_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          if (!req.result.objectStoreNames.contains(PHOTO_STORE)) req.result.createObjectStore(PHOTO_STORE, { keyPath: 'id' });
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      photoDbPromise.catch(() => { photoDbPromise = null; });
+      return photoDbPromise;
+    }
+
+    async function photoStoreOp(mode, fn) {
+      const db = await openPhotoDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(PHOTO_STORE, mode);
+        const req = fn(tx.objectStore(PHOTO_STORE));
+        tx.oncomplete = () => resolve(req ? req.result : undefined);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    }
+    const putPhoto = (rec) => photoStoreOp('readwrite', st => st.put(rec));
+    const getPhoto = (id) => photoStoreOp('readonly', st => st.get(id));
+    const deletePhoto = (id) => photoStoreOp('readwrite', st => st.delete(id));
+    const allPhotoKeys = () => photoStoreOp('readonly', st => st.getAllKeys());
+
+    function newPhotoId() {
+      return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    }
+
+    async function decodeImage(blobOrFile) {
+      if (window.createImageBitmap) {
+        try { return await createImageBitmap(blobOrFile, { imageOrientation: 'from-image' }); } catch (_) {}
+      }
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(blobOrFile);
+        const im = new Image();
+        im.onload = () => { URL.revokeObjectURL(url); resolve(im); };
+        im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('decode failed')); };
+        im.src = url;
+      });
+    }
+
+    function scaleToBlob(img, maxSide, quality) {
+      const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+      const k = Math.min(1, maxSide / Math.max(w0, h0));
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(w0 * k));
+      cv.height = Math.max(1, Math.round(h0 * k));
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(img, 0, 0, cv.width, cv.height);
+      return new Promise((resolve, reject) => {
+        cv.toBlob(b => b ? resolve(b) : reject(new Error('toBlob failed')), 'image/jpeg', quality);
+      });
+    }
+
+    async function makeThumb(blob) {
+      const img = await decodeImage(blob);
+      const t = await scaleToBlob(img, PHOTO_THUMB_SIDE, 0.7);
+      if (img.close) img.close();
+      return t;
+    }
+
+    async function processAndStorePhoto(file, takenAt) {
+      const img = await decodeImage(file);
+      const full = await scaleToBlob(img, PHOTO_MAX_SIDE, 0.82);
+      const thumb = await scaleToBlob(img, PHOTO_THUMB_SIDE, 0.7);
+      if (img.close) img.close();
+      const id = newPhotoId();
+      await putPhoto({ id, full, thumb, takenAt: takenAt || new Date().toISOString() });
+      return id;
+    }
+
+    async function getThumbUrl(id) {
+      if (photoThumbUrls.has(id)) return photoThumbUrls.get(id);
+      const rec = await getPhoto(id);
+      if (!rec) return null;
+      const url = URL.createObjectURL(rec.thumb || rec.full);
+      photoThumbUrls.set(id, url);
+      return url;
+    }
+
+    function hydratePhotoThumbs(root) {
+      (root || document).querySelectorAll('img[data-thumb-id]').forEach(async img => {
+        try {
+          const url = await getThumbUrl(img.getAttribute('data-thumb-id'));
+          if (url && img.isConnected) img.src = url;
+        } catch (_) {}
+      });
+    }
+
+    function forgetPhotoUrl(id) {
+      const u = photoThumbUrls.get(id);
+      if (u) { URL.revokeObjectURL(u); photoThumbUrls.delete(id); }
+    }
+
+    /* 測定データから参照されなくなった写真を削除 */
+    let gcRunning = false;
+    async function gcPhotos() {
+      if (!workspaceReady || gcRunning || !window.indexedDB) return;
+      gcRunning = true;
+      try {
+        const keys = await allPhotoKeys();
+        const used = new Set();
+        state.records.forEach(r => (r.photos || []).forEach(id => used.add(id)));
+        for (const k of keys) {
+          if (!used.has(k)) { await deletePhoto(k); forgetPhotoUrl(k); }
+        }
+      } catch (err) {
+        console.warn('Photo gc failed:', err);
+      } finally {
+        gcRunning = false;
+      }
+    }
+
+    /* ---- バックアップ連携 ---- */
+    function blobToDataUrl(blob) {
+      return new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(fr.result);
+        fr.onerror = () => reject(fr.error);
+        fr.readAsDataURL(blob);
+      });
+    }
+
+    async function exportPhotosMap() {
+      const out = {};
+      try {
+        const ids = new Set();
+        state.records.forEach(r => (r.photos || []).forEach(id => ids.add(id)));
+        for (const id of ids) {
+          const rec = await getPhoto(id);
+          if (rec && rec.full) out[id] = { data: await blobToDataUrl(rec.full), takenAt: rec.takenAt || null };
+        }
+      } catch (err) {
+        console.warn('Photo export failed:', err);
+      }
+      return out;
+    }
+
+    async function importPhotosMap(map) {
+      if (!map || typeof map !== 'object') return;
+      for (const id of Object.keys(map)) {
+        try {
+          const item = map[id];
+          const dataUrl = typeof item === 'string' ? item : item && item.data;
+          if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) continue;
+          const full = await (await fetch(dataUrl)).blob();
+          const thumb = await makeThumb(full);
+          await putPhoto({ id, full, thumb, takenAt: (item && item.takenAt) || null });
+          forgetPhotoUrl(id);
+        } catch (err) {
+          console.warn('Photo import failed:', id, err);
+        }
+      }
+    }
+
+    async function pruneMissingPhotoRefs(records) {
+      let keys = new Set();
+      try { keys = new Set(await allPhotoKeys()); } catch (_) {}
+      records.forEach(r => {
+        r.photos = Array.isArray(r.photos) ? r.photos.filter(id => keys.has(id)) : [];
+      });
+    }
+
+    /* ---- 写真モーダル ---- */
+    const photoModal = document.getElementById('photo-modal');
+    const photoGrid = document.getElementById('photo-grid');
+    const photoEmpty = document.getElementById('photo-empty');
+    const photoBusy = document.getElementById('photo-busy');
+    const inputPhotoCamera = document.getElementById('input-photo-camera');
+    const inputPhotoLibrary = document.getElementById('input-photo-library');
+    const photoViewer = document.getElementById('photo-viewer');
+    const photoViewerImg = document.getElementById('photo-viewer-img');
+    let photoCtx = { ts: null, idx: 0 };
+    let viewerUrl = null;
+
+    function currentPhotoRecord() {
+      return state.records.find(r => r.timestamp === photoCtx.ts) || null;
+    }
+
+    function openPhotoModal(rec) {
+      photoCtx.ts = rec.timestamp;
+      photoModal.classList.remove('hidden');
+      renderPhotoModal();
+    }
+
+    function closePhotoModal() {
+      photoModal.classList.add('hidden');
+      photoCtx.ts = null;
+    }
+
+    function renderPhotoModal() {
+      const rec = currentPhotoRecord();
+      if (!rec) { closePhotoModal(); return; }
+      const ids = rec.photos || [];
+      document.getElementById('photo-modal-title').textContent = `#${rec.id} 露頭写真 (${ids.length}枚)`;
+      document.getElementById('photo-modal-sub').textContent = `S:${formatAngle3(rec.strike)}° D:${rec.dip}° ${rec.cardinal}${rec.note ? ' / ' + rec.note : ''}`;
+      photoEmpty.classList.toggle('hidden', ids.length > 0);
+      photoGrid.innerHTML = ids.map((id, i) =>
+        `<button type="button" data-pidx="${i}" class="aspect-square rounded-lg overflow-hidden border border-slate-700 bg-slate-800"><img data-thumb-id="${id}" alt="" class="w-full h-full object-cover"></button>`
+      ).join('');
+      hydratePhotoThumbs(photoGrid);
+    }
+
+    async function addPhotoFiles(fileList) {
+      const rec = currentPhotoRecord();
+      const files = Array.from(fileList || []).filter(f => !f.type || f.type.startsWith('image/'));
+      if (!rec || files.length === 0) return;
+      photoBusy.classList.remove('hidden');
+      let added = 0;
+      try {
+        for (const f of files) {
+          try {
+            const id = await processAndStorePhoto(f);
+            if (!Array.isArray(rec.photos)) rec.photos = [];
+            rec.photos.push(id);
+            added++;
+          } catch (err) {
+            console.warn('Photo add failed:', err);
+            showToast('写真を保存できませんでした', 'error');
+          }
+        }
+      } finally {
+        photoBusy.classList.add('hidden');
+      }
+      if (added > 0) {
+        saveRecords();
+        renderPhotoModal();
+        renderRecordList();
+        showToast(`写真を ${added} 枚追加しました`);
+      }
+    }
+
+    document.getElementById('btn-photo-camera').addEventListener('click', () => { inputPhotoCamera.value = ''; inputPhotoCamera.click(); });
+    document.getElementById('btn-photo-library').addEventListener('click', () => { inputPhotoLibrary.value = ''; inputPhotoLibrary.click(); });
+    inputPhotoCamera.addEventListener('change', () => { addPhotoFiles(inputPhotoCamera.files); });
+    inputPhotoLibrary.addEventListener('change', () => { addPhotoFiles(inputPhotoLibrary.files); });
+    document.getElementById('btn-close-photo').addEventListener('click', closePhotoModal);
+    photoModal.addEventListener('click', (e) => { if (e.target === photoModal) closePhotoModal(); });
+    photoGrid.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pidx]');
+      const rec = currentPhotoRecord();
+      if (b && rec) openPhotoViewer(rec, parseInt(b.getAttribute('data-pidx'), 10) || 0);
+    });
+
+    /* ---- 写真ビューア ---- */
+    async function showViewerPhoto() {
+      const rec = currentPhotoRecord();
+      const ids = rec ? (rec.photos || []) : [];
+      if (!rec || ids.length === 0) { closePhotoViewer(); return; }
+      photoCtx.idx = (photoCtx.idx + ids.length) % ids.length;
+      const id = ids[photoCtx.idx];
+      document.getElementById('photo-viewer-count').textContent = `#${rec.id}  ${photoCtx.idx + 1} / ${ids.length}`;
+      document.getElementById('photo-viewer-caption').textContent = `S:${formatAngle3(rec.strike)}° D:${rec.dip}° ${rec.cardinal}${rec.note ? ' / ' + rec.note : ''}`;
+      document.getElementById('btn-photo-prev').classList.toggle('hidden', ids.length < 2);
+      document.getElementById('btn-photo-next').classList.toggle('hidden', ids.length < 2);
+      try {
+        const item = await getPhoto(id);
+        if (!item) return;
+        if (viewerUrl) URL.revokeObjectURL(viewerUrl);
+        viewerUrl = URL.createObjectURL(item.full);
+        photoViewerImg.src = viewerUrl;
+      } catch (_) {
+        showToast('写真を読み込めませんでした', 'error');
+      }
+    }
+
+    function openPhotoViewer(rec, idx) {
+      photoCtx.ts = rec.timestamp;
+      photoCtx.idx = idx;
+      photoViewer.classList.remove('hidden');
+      showViewerPhoto();
+    }
+
+    function closePhotoViewer() {
+      photoViewer.classList.add('hidden');
+      photoViewerImg.removeAttribute('src');
+      if (viewerUrl) { URL.revokeObjectURL(viewerUrl); viewerUrl = null; }
+      if (photoModal.classList.contains('hidden')) photoCtx.ts = null;
+    }
+
+    document.getElementById('btn-photo-viewer-close').addEventListener('click', closePhotoViewer);
+    document.getElementById('btn-photo-prev').addEventListener('click', () => { photoCtx.idx--; showViewerPhoto(); });
+    document.getElementById('btn-photo-next').addEventListener('click', () => { photoCtx.idx++; showViewerPhoto(); });
+    document.getElementById('btn-photo-delete').addEventListener('click', async () => {
+      const rec = currentPhotoRecord();
+      if (!rec || !rec.photos || !rec.photos[photoCtx.idx]) return;
+      if (!window.confirm('この写真を削除しますか？')) return;
+      const id = rec.photos[photoCtx.idx];
+      rec.photos.splice(photoCtx.idx, 1);
+      try { await deletePhoto(id); } catch (_) {}
+      forgetPhotoUrl(id);
+      saveRecords();
+      renderRecordList();
+      if (!photoModal.classList.contains('hidden')) renderPhotoModal();
+      showToast('写真を削除しました');
+      if (rec.photos.length === 0) closePhotoViewer(); else showViewerPhoto();
+    });
+    // スワイプで前後の写真へ
+    (() => {
+      let x0 = null;
+      photoViewer.addEventListener('touchstart', e => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+      photoViewer.addEventListener('touchend', e => {
+        if (x0 === null) return;
+        const dx = e.changedTouches[0].clientX - x0;
+        x0 = null;
+        if (Math.abs(dx) > 50) { photoCtx.idx += dx < 0 ? 1 : -1; showViewerPhoto(); }
+      }, { passive: true });
+    })();
 
     const btnExportMenu = document.getElementById('btn-export-menu');
     const exportModal = document.getElementById('export-modal');
@@ -4105,13 +4582,14 @@
     btnBackupDriveExport.addEventListener('click', async () => {
       const backupPayload = {
         app: 'GeoStereo',
-        version: 5,
+        version: 6,
         groupsVersion: GROUPS_VERSION,
         exportedAt: new Date().toISOString(),
         declination: state.declination,
         lightMode: state.lightMode,
         groups: groups,
-        records: state.records
+        records: state.records,
+        photos: await exportPhotosMap()
       };
       const jsonStr = JSON.stringify(backupPayload, null, 2);
       const fileName = `GeoStereo_Backup_${exportTimestamp()}.json`;
@@ -4149,6 +4627,8 @@
             throw new Error('Invalid backup format');
           }
           if (Array.isArray(parsed.records)) {
+            await importPhotosMap(parsed.photos);
+            await pruneMissingPhotoRefs(parsed.records);
             state.records = parsed.records;
             state.records.forEach((r, idx) => r.id = idx + 1);
           }
@@ -4192,6 +4672,7 @@
 
     window.addEventListener('DOMContentLoaded', () => {
       restoreWorkspace();
+      workspaceReady = true;
       loadGroups();
       loadSavedRecords();
       loadSavedTheme();
