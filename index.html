@@ -586,6 +586,14 @@
         </div>
 
         <div class="flex items-center gap-1.5 flex-shrink-0">
+          <!-- AR (カメラ重ね表示) -->
+          <button id="btn-3d-ar" type="button" class="keep-white px-2.5 py-1 rounded-md bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 active:scale-95 text-white border border-fuchsia-400/60 text-[10px] font-bold transition flex items-center gap-1" title="カメラ映像に測定した走向・傾斜を重ねて表示">
+            <svg class="w-3 h-3 keep-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9V6a2 2 0 012-2h3M21 9V6a2 2 0 00-2-2h-3M3 15v3a2 2 0 002 2h3M21 15v3a2 2 0 01-2 2h-3"/>
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8l4 2.2v3.6L12 16l-4-2.2v-3.6L12 8z"/>
+            </svg>
+            <span class="keep-white">AR</span>
+          </button>
           <!-- PNG Snapshot Export -->
           <button id="btn-3d-png" type="button" class="px-2 py-1 rounded-md bg-emerald-950/90 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/70 text-[10px] font-semibold transition flex items-center gap-1" title="3DプロットをPNG画像として保存">
             <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -830,6 +838,43 @@
   </div>
 
   <!-- 4. Toast Notification element -->
+  <!-- AR Overlay: カメラ映像 + 測定面の重ね表示 -->
+  <style>
+    #ar-overlay { color: #fff; font-family: var(--font-sans); }
+    #ar-overlay .ar-bar { position:absolute; left:0; right:0; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; background:rgba(0,0,0,.45); }
+    #ar-overlay .ar-top { top:0; padding-top:calc(env(safe-area-inset-top, 0px) + 8px); }
+    #ar-overlay .ar-bottom { bottom:0; flex-direction:column; align-items:stretch; padding-bottom:calc(env(safe-area-inset-bottom, 0px) + 10px); }
+    #ar-overlay .ar-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    #ar-overlay .ar-chip { display:flex; align-items:center; gap:4px; font-size:12px; font-weight:600; padding:6px 10px; border-radius:8px; background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.35); color:#fff; }
+    #ar-overlay button.ar-chip:active { transform:scale(.96); }
+    #ar-overlay .ar-close { font-size:26px; line-height:1; padding:2px 10px; color:#fff; background:none; border:0; }
+    #ar-overlay input[type=range] { width:110px; }
+    #ar-status { position:absolute; left:12px; right:12px; top:calc(env(safe-area-inset-top, 0px) + 64px); text-align:center; font-size:12px; font-weight:600; color:#fde68a; text-shadow:0 1px 3px #000; pointer-events:none; }
+  </style>
+  <div id="ar-overlay" class="fixed inset-0 hidden" style="z-index:60; background:#000;">
+    <video id="ar-video" playsinline muted autoplay style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover;"></video>
+    <canvas id="ar-canvas" style="position:absolute; inset:0; width:100%; height:100%;"></canvas>
+    <div class="ar-bar ar-top">
+      <div style="min-width:0;">
+        <div style="font-size:13px; font-weight:700;">AR 測定面オーバーレイ</div>
+        <div id="ar-info" style="font-size:11px; font-family:var(--font-mono); opacity:.9;">方位 ---° 仰角 ---°</div>
+      </div>
+      <button id="btn-ar-close" type="button" class="ar-close" aria-label="ARを閉じる">&times;</button>
+    </div>
+    <div id="ar-status"></div>
+    <div class="ar-bar ar-bottom">
+      <div class="ar-row">
+        <label class="ar-chip"><input id="chk-ar-gc" type="checkbox" checked> 大円(無限遠)</label>
+        <label class="ar-chip"><input id="chk-ar-planes" type="checkbox" checked> 平面パネル</label>
+        <label class="ar-chip"><input id="chk-ar-means" type="checkbox"> 平均面</label>
+      </div>
+      <div class="ar-row">
+        <button id="btn-ar-reset" type="button" class="ar-chip">パネルを視線の先に再配置</button>
+        <label class="ar-chip">画角 <input id="rng-ar-fov" type="range" min="40" max="100" value="65"> <span id="lbl-ar-fov" style="font-family:var(--font-mono);">65°</span></label>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-box" style="bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);" class="fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all duration-300 opacity-0 translate-y-3">
     <div id="toast-content" class="bg-slate-800 text-white border border-slate-700 px-4 py-2 rounded-xl shadow-2xl text-xs font-medium flex items-center gap-2">
       <span id="toast-icon">✓</span>
@@ -2028,6 +2073,250 @@
     modal3d.addEventListener('click', (e) => {
       if (e.target === modal3d) close3DModal();
     });
+
+    /* =========================================================================
+       AR表示: カメラ映像に、記録した面の走向・傾斜を重ねる
+       ・端末の姿勢(磁北基準α,β,γ + 偏角補正)から、カメラの向きを真北基準の東-北-上座標で求める
+       ・大円: 観測点を通る面が全周(天球)と交わる線。露頭面の延長がどの方向へ走るかが分かる
+       ・平面パネル: 視線の先(既定3m)に、各測定面と同じ向きの四角形を置く (傾斜方向の矢印つき)
+       ・位置情報は記録していないため、面は同じ場所に重なる。向き(姿勢)の比較用の表示
+       ======================================================================= */
+    const arOverlay = document.getElementById('ar-overlay');
+    const arVideo = document.getElementById('ar-video');
+    const arCanvas = document.getElementById('ar-canvas');
+    const arCtx = arCanvas.getContext('2d');
+    const arStatusEl = document.getElementById('ar-status');
+    const arInfoEl = document.getElementById('ar-info');
+    const ar = { open: false, stream: null, raf: 0, dist: 3, half: 1.2, fov: 65,
+                 showGC: true, showPlanes: true, showMeans: false, z: null, y: null, anchor: null, lastStatus: '' };
+
+    const arDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const arCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const arNorm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+
+    /* カメラ基底 (真北基準 [東,北,上]) */
+    function arBasis() {
+      const ax = orientationAxes(sensorDebug.alphaAbs, sensorDebug.beta, sensorDebug.gamma);
+      let z = [ax.z.E, ax.z.N, ax.z.U];
+      let y = [ax.y.E, ax.y.N, ax.y.U];
+      if (ar.z) {                                   // 軽いローパスで手ブレを抑える
+        const k = 0.35;
+        z = arNorm(z.map((v, i) => ar.z[i] + (v - ar.z[i]) * k));
+        y = arNorm(y.map((v, i) => ar.y[i] + (v - ar.y[i]) * k));
+      }
+      ar.z = z; ar.y = y;
+
+      const d = (Number(state.declination) || 0) * D2R, c = Math.cos(d), s = Math.sin(d);
+      const toTrue = (v) => [v[0] * c + v[1] * s, -v[0] * s + v[1] * c, v[2]];   // 磁北 → 真北 (方位 +偏角)
+      const zt = toTrue(z);
+      let yt = toTrue(y);
+      const yz = arDot(yt, zt);
+      yt = arNorm(yt.map((v, i) => v - yz * zt[i]));
+      const xt = arCross(yt, zt);                    // 端末の右方向
+
+      const ang = ((screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0)) * D2R;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      return {
+        fwd: zt.map(v => -v),                                        // 背面カメラの向き
+        up: yt.map((v, i) => ca * v + sa * xt[i]),                   // 画面の上方向
+        right: xt.map((v, i) => ca * v - sa * yt[i])                 // 画面の右方向
+      };
+    }
+
+    function arProject(b, v, W, H, f) {
+      const zc = arDot(v, b.fwd);
+      if (zc < 0.08) return null;                                    // カメラの後ろ
+      return { x: W / 2 + f * arDot(v, b.right) / zc, y: H / 2 - f * arDot(v, b.up) / zc, z: zc };
+    }
+
+    function arLabel(text, x, y, color, W, H) {
+      arCtx.save();
+      arCtx.font = '600 12px Inter, -apple-system, sans-serif';
+      arCtx.textBaseline = 'middle';
+      const w = arCtx.measureText(text).width + 12;
+      const lx = Math.max(4, Math.min(W - w - 4, x - w / 2));
+      const ly = Math.max(70, Math.min(H - 110, y));
+      arCtx.fillStyle = 'rgba(0,0,0,0.6)';
+      arCtx.fillRect(lx, ly - 10, w, 20);
+      arCtx.strokeStyle = color; arCtx.lineWidth = 1.5;
+      arCtx.strokeRect(lx, ly - 10, w, 20);
+      arCtx.fillStyle = '#fff';
+      arCtx.fillText(text, lx + 6, ly);
+      arCtx.restore();
+    }
+
+    /* 原点を通る大円 (uA, uB で張る面) を描く。見えている点のうち画面中心に最も近い所へラベルを置く */
+    function arDrawCircle(b, W, H, f, uA, uB, color, width, dash, label) {
+      let ok = false, px = 0, py = 0, best = null, bestD = Infinity;
+      arCtx.save();
+      arCtx.strokeStyle = color; arCtx.lineWidth = width; arCtx.lineCap = 'round';
+      arCtx.setLineDash(dash || []);
+      arCtx.beginPath();
+      for (let i = 0; i <= 180; i++) {
+        const t = i * 2 * Math.PI / 180, ct = Math.cos(t), st = Math.sin(t);
+        const p = arProject(b, [ct * uA[0] + st * uB[0], ct * uA[1] + st * uB[1], ct * uA[2] + st * uB[2]], W, H, f);
+        if (!p) { ok = false; continue; }
+        if (ok && Math.hypot(p.x - px, p.y - py) < Math.max(W, H) * 1.5) arCtx.lineTo(p.x, p.y);
+        else arCtx.moveTo(p.x, p.y);
+        ok = true; px = p.x; py = p.y;
+        if (p.x > 20 && p.x < W - 20 && p.y > 70 && p.y < H - 110) {
+          const dd = Math.hypot(p.x - W / 2, p.y - H / 2);
+          if (dd < bestD) { bestD = dd; best = p; }
+        }
+      }
+      arCtx.stroke();
+      arCtx.restore();
+      if (label && best) arLabel(label, best.x, best.y, color, W, H);
+    }
+
+    function arDrawPanel(b, W, H, f, strike, dip, color, isMean) {
+      const { uStrike, uDip } = getPlane3DVectors(strike, dip);
+      const A = ar.anchor, h = ar.half;
+      const at = (sa, sb) => [A[0] + h * (sa * uStrike.x + sb * uDip.x), A[1] + h * (sa * uStrike.y + sb * uDip.y), A[2] + h * (sa * uStrike.z + sb * uDip.z)];
+      const pts = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)].map(v => arProject(b, v, W, H, f));
+      if (pts.some(p => !p)) return;
+      arCtx.save();
+      arCtx.beginPath();
+      pts.forEach((p, i) => i ? arCtx.lineTo(p.x, p.y) : arCtx.moveTo(p.x, p.y));
+      arCtx.closePath();
+      arCtx.fillStyle = hexToRgba(color, isMean ? 0.18 : 0.3);
+      arCtx.fill();
+      arCtx.strokeStyle = color; arCtx.lineWidth = isMean ? 2.5 : 1.8;
+      if (isMean) arCtx.setLineDash([6, 4]);
+      arCtx.stroke();
+      arCtx.setLineDash([]);
+      // 傾斜方向の矢印 (中心 → 下り方向)
+      const c0 = arProject(b, A, W, H, f);
+      const c1 = arProject(b, at(0, 0.85), W, H, f);
+      if (c0 && c1) {
+        arCtx.strokeStyle = '#fff'; arCtx.lineWidth = 2;
+        arCtx.beginPath(); arCtx.moveTo(c0.x, c0.y); arCtx.lineTo(c1.x, c1.y); arCtx.stroke();
+        arCtx.fillStyle = color;
+        arCtx.beginPath(); arCtx.arc(c1.x, c1.y, 4.5, 0, Math.PI * 2); arCtx.fill();
+        arCtx.strokeStyle = '#fff'; arCtx.lineWidth = 1.5; arCtx.stroke();
+      }
+      arCtx.restore();
+    }
+
+    function arFrame() {
+      if (!ar.open) return;
+      ar.raf = requestAnimationFrame(arFrame);
+
+      const dpr = window.devicePixelRatio || 1;
+      const W = arCanvas.clientWidth, H = arCanvas.clientHeight;
+      if (!W || !H) return;
+      if (arCanvas.width !== Math.round(W * dpr) || arCanvas.height !== Math.round(H * dpr)) {
+        arCanvas.width = Math.round(W * dpr); arCanvas.height = Math.round(H * dpr);
+      }
+      arCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      arCtx.clearRect(0, 0, W, H);
+
+      const b = arBasis();
+      const f = 0.5 * Math.max(W, H) / Math.tan(ar.fov * D2R / 2);
+      if (!ar.anchor) ar.anchor = b.fwd.map(v => v * ar.dist);
+
+      // 水平線と方位目盛 (北の位置・方位ずれの確認用)
+      arDrawCircle(b, W, H, f, [1, 0, 0], [0, 1, 0], 'rgba(255,255,255,0.7)', 1.5, [6, 6], null);
+      const names = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+      for (let deg = 0; deg < 360; deg += 30) {
+        const p = arProject(b, [Math.sin(deg * D2R), Math.cos(deg * D2R), 0], W, H, f);
+        if (!p || p.x < -30 || p.x > W + 30 || p.y < -30 || p.y > H + 30) continue;
+        arCtx.save();
+        arCtx.font = names[deg] ? 'bold 18px Inter, sans-serif' : '600 11px Inter, sans-serif';
+        arCtx.textAlign = 'center'; arCtx.textBaseline = 'middle';
+        arCtx.fillStyle = deg === 0 ? '#ef4444' : '#fff';
+        arCtx.shadowColor = 'rgba(0,0,0,0.8)'; arCtx.shadowBlur = 4;
+        arCtx.fillText(names[deg] || String(deg), p.x, p.y - 12);
+        arCtx.restore();
+      }
+
+      // 表示対象 (3D/平面図と同じグループ表示設定に従う)
+      const items = state.records.filter(r => state.groupVisible[r.group]).map(r => {
+        const g = groups[r.group] || { color: '#94a3b8', label: r.groupLabel || r.group };
+        return { strike: r.strike, dip: r.dip, color: g.color, isMean: false,
+                 text: `${g.label} #${r.id}  S${formatAngle3(r.strike)}° D${r.dip}°` };
+      });
+      if (ar.showMeans) {
+        Object.keys(groups).forEach(gId => {
+          if (!state.groupVisible[gId]) return;
+          const avg = computeGroupAverage(gId);
+          if (avg && avg.count >= 2) {
+            items.push({ strike: avg.strike, dip: avg.dip, color: groups[gId].color, isMean: true,
+                         text: `${groups[gId].label} 平均  S${formatAngle3(avg.strike)}° D${Math.round(avg.dip)}°` });
+          }
+        });
+      }
+
+      if (ar.showPlanes) items.forEach(it => arDrawPanel(b, W, H, f, it.strike, it.dip, it.color, it.isMean));
+      if (ar.showGC) {
+        items.forEach(it => {
+          const { uStrike, uDip } = getPlane3DVectors(it.strike, it.dip);
+          arDrawCircle(b, W, H, f, [uStrike.x, uStrike.y, uStrike.z], [uDip.x, uDip.y, uDip.z],
+                       it.color, it.isMean ? 3 : 2, it.isMean ? [8, 5] : null, it.text);
+        });
+      }
+
+      // 中央の照準
+      arCtx.save();
+      arCtx.strokeStyle = 'rgba(255,255,255,0.85)'; arCtx.lineWidth = 1.5;
+      arCtx.beginPath();
+      arCtx.moveTo(W / 2 - 10, H / 2); arCtx.lineTo(W / 2 + 10, H / 2);
+      arCtx.moveTo(W / 2, H / 2 - 10); arCtx.lineTo(W / 2, H / 2 + 10);
+      arCtx.stroke();
+      arCtx.restore();
+
+      const heading = (Math.atan2(b.fwd[0], b.fwd[1]) * R2D + 360) % 360;
+      const elev = Math.asin(Math.max(-1, Math.min(1, b.fwd[2]))) * R2D;
+      arInfoEl.textContent = `方位 ${formatAngle3(heading)}° 仰角 ${elev >= 0 ? '+' : ''}${Math.round(elev)}° / 表示 ${items.length}面`;
+
+      let msg = '';
+      if (state.headingReliable === false) msg = '方位が未校正です。北の位置がずれている可能性があります';
+      else if (items.length === 0) msg = '表示する測定データがありません (グループの表示設定も確認)';
+      if (msg !== ar.lastStatus) { arStatusEl.textContent = msg; ar.lastStatus = msg; }
+    }
+
+    async function openAR() {
+      if (ar.open) return;
+      if (state.isSimMode || !state.sensorActive) {
+        showToast('ARには端末の姿勢センサーが必要です。「計測中」になってから開いてください (手動シミュレータ中は使えません)', 'error');
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('このブラウザ/接続ではカメラを使えません (HTTPSで開いてください)', 'error');
+        return;
+      }
+      try {
+        ar.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      } catch (err) {
+        showToast('カメラを起動できません: ' + ((err && (err.message || err.name)) || ''), 'error');
+        return;
+      }
+      arVideo.srcObject = ar.stream;
+      try { await arVideo.play(); } catch (_) {}
+      ar.open = true; ar.z = null; ar.y = null; ar.anchor = null; ar.lastStatus = '';
+      arOverlay.classList.remove('hidden');
+      ar.raf = requestAnimationFrame(arFrame);
+    }
+
+    function closeAR() {
+      ar.open = false;
+      cancelAnimationFrame(ar.raf);
+      if (ar.stream) { ar.stream.getTracks().forEach(t => t.stop()); ar.stream = null; }
+      arVideo.srcObject = null;
+      arOverlay.classList.add('hidden');
+    }
+
+    document.getElementById('btn-3d-ar').addEventListener('click', openAR);
+    document.getElementById('btn-ar-close').addEventListener('click', closeAR);
+    document.getElementById('btn-ar-reset').addEventListener('click', () => { ar.anchor = null; });
+    document.getElementById('chk-ar-gc').addEventListener('change', e => { ar.showGC = e.target.checked; });
+    document.getElementById('chk-ar-planes').addEventListener('change', e => { ar.showPlanes = e.target.checked; });
+    document.getElementById('chk-ar-means').addEventListener('change', e => { ar.showMeans = e.target.checked; });
+    document.getElementById('rng-ar-fov').addEventListener('input', e => {
+      ar.fov = Number(e.target.value);
+      document.getElementById('lbl-ar-fov').textContent = `${ar.fov}°`;
+    });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') closeAR(); });
 
     // Projection Mode & PNG Export
     document.getElementById('btn-3d-proj-mode').addEventListener('click', () => {
