@@ -153,6 +153,11 @@
     body.light-mode #btn-backup-open:focus {
       background-color: #f1f5f9 !important;
     }
+
+    /* 測定地点の地図 (Leaflet) */
+    #leaflet-map { background: #e2e8f0; }
+    #leaflet-map.leaflet-container { font-family: var(--font-sans); user-select: none; -webkit-user-select: none; }
+    #leaflet-map .leaflet-control-attribution { font-size: 9px; }
   </style>
 </head>
 <body class="light-mode min-h-screen flex flex-col justify-between selection:bg-cyan-500 selection:text-black">
@@ -486,7 +491,7 @@
 
     <section class="flex flex-col gap-2">
       <div class="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
-        <div class="flex items-center justify-between px-3 py-1.5 bg-slate-800/60">
+        <div class="flex items-center justify-between flex-wrap gap-y-1 px-3 py-1.5 bg-slate-800/60">
           <div class="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
             <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"/>
@@ -494,6 +499,8 @@
             測定データ履歴 (<span id="record-list-count">0</span>件)
           </div>
           <div class="flex items-center gap-2">
+            <button id="btn-open-map-all" type="button" class="text-[11px] text-sky-400 hover:text-sky-300 hover:underline flex items-center gap-0.5" title="位置情報のある全測定地点を地図で表示"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>地図</button>
+            <span class="text-slate-600 text-xs">|</span>
             <button id="btn-clear-group-records" class="text-[11px] text-amber-400 hover:text-amber-300 hover:underline">現グループ消去</button>
             <span class="text-slate-600 text-xs">|</span>
             <button id="btn-clear-records" class="text-[11px] text-rose-400 hover:text-rose-300 hover:underline">全消去</button>
@@ -829,6 +836,49 @@
     </div>
   </div>
 
+  <!-- 測定地点の地図モーダル -->
+  <div id="map-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 hidden">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-xl w-full p-3 sm:p-4 shadow-2xl max-h-[94vh] flex flex-col gap-2 overflow-hidden">
+      <div class="flex items-center justify-between pb-2 border-b border-slate-800 gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-500 to-cyan-600 flex items-center justify-center flex-shrink-0 shadow">
+            <span class="text-white keep-white"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg></span>
+          </div>
+          <div class="min-w-0">
+            <h3 class="text-sm font-bold text-white truncate">測定地点の地図</h3>
+            <p class="text-[10px] text-slate-400 truncate">マーカーをタップで測定値を表示</p>
+          </div>
+        </div>
+        <button id="btn-close-map" type="button" class="text-slate-400 hover:text-white px-1.5 text-xl leading-none">&times;</button>
+      </div>
+
+      <div class="flex items-center justify-between gap-1.5 text-[10px]">
+        <div class="flex items-center gap-1 overflow-x-auto min-w-0">
+          <span class="text-slate-400 font-semibold flex-shrink-0">地図:</span>
+          <button type="button" data-map-layer="gsi" class="btn-map-layer">地理院</button>
+          <button type="button" data-map-layer="photo" class="btn-map-layer">航空写真</button>
+          <button type="button" data-map-layer="osm" class="btn-map-layer">OSM</button>
+        </div>
+        <button id="btn-map-fit-all" type="button" class="flex-shrink-0 px-2 py-1 rounded bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 font-semibold whitespace-nowrap">全地点を表示</button>
+      </div>
+
+      <div class="relative w-full h-[42vh] min-h-[240px] rounded-xl border border-slate-800 overflow-hidden isolate bg-slate-950">
+        <div id="leaflet-map" class="absolute inset-0"></div>
+        <div id="map-fallback" class="hidden absolute inset-0 z-[1100] flex items-center justify-center text-center p-4 text-[11px] text-slate-400 bg-slate-950 leading-relaxed">
+          地図を読み込めませんでした（オフラインの可能性があります）。<br>座標は下に表示されています。通信できる場所で再度お試しください。
+        </div>
+      </div>
+      <div id="map-tile-note" class="hidden text-[10px] text-amber-400">地図タイルを読み込めません（オフライン？）。座標は下の表示をご利用ください。</div>
+
+      <div id="map-info" class="bg-slate-950/80 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-slate-300 leading-snug"></div>
+
+      <div class="grid grid-cols-2 gap-2 text-[11px] font-semibold">
+        <button id="btn-map-copy" type="button" class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">座標をコピー</button>
+        <a id="map-link-google" href="#" target="_blank" rel="noopener noreferrer" class="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-center transition">Googleマップで開く</a>
+      </div>
+    </div>
+  </div>
+
   <!-- 4. Toast Notification element -->
   <div id="toast-box" style="bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);" class="fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all duration-300 opacity-0 translate-y-3">
     <div id="toast-content" class="bg-slate-800 text-white border border-slate-700 px-4 py-2 rounded-xl shadow-2xl text-xs font-medium flex items-center gap-2">
@@ -906,6 +956,7 @@
         latitude: null,
         longitude: null,
         accuracy: null,
+        fixedAt: null,
         declinationLoaded: false
       },
       activeGroup: 'Loc1',
@@ -2834,6 +2885,10 @@
         poleTrend: poleTrend,
         polePlunge: polePlunge,
         declination: state.declination,
+        lat: null,
+        lon: null,
+        locAcc: null,
+        locTime: null,
         note: note
       };
 
@@ -2843,6 +2898,7 @@
       drawStereonet();
 
       showToast(`[${g.label}] #${recordItem.id}: S=${formatAngle3(strike)}° D=${dip}° を記録`);
+      acquireLocationFor(recordItem);   // 緯度経度を記録 (取得に時間がかかる場合は後から追記)
     });
 
     function renderRecordList() {
@@ -2855,40 +2911,56 @@
         return;
       }
 
+      const prevScroll = recordContainer.scrollTop;
       emptyNotice.classList.add('hidden');
       recordContainer.innerHTML = '';
 
       [...state.records].reverse().forEach(rec => {
         const g = groups[rec.group] || { color: '#94a3b8', label: rec.groupLabel || rec.group };
+        const located = hasLocation(rec);
+        let locHtml;
+        if (located) {
+          locHtml = `<span class="text-sky-300">📍${formatLatLon(rec.lat, rec.lon)}</span>${Number.isFinite(rec.locAcc) ? `<span class="text-slate-500"> ±${rec.locAcc}m</span>` : ''}`;
+        } else if (pendingLoc.has(rec.timestamp)) {
+          locHtml = '<span class="text-amber-400">📍位置取得中…</span>';
+        } else {
+          locHtml = `<span class="text-slate-500">📍位置情報なし</span> <button type="button" data-geo-id="${rec.id}" class="text-cyan-300 underline underline-offset-2 hover:text-cyan-200">現在地を付与</button>`;
+        }
+
         const card = document.createElement('div');
-        card.className = 'py-2.5 px-2.5 flex items-center justify-between hover:bg-slate-800/40 rounded transition';
+        card.className = 'py-2.5 px-2.5 flex items-center justify-between gap-1 hover:bg-slate-800/40 rounded transition';
         card.innerHTML = `
-          <div class="flex items-center gap-2">
-            <span class="w-10 h-6 rounded flex items-center justify-center font-mono text-xs font-bold px-1" style="background-color: ${g.color}25; border: 1px solid ${g.color}; color: ${g.color};">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-10 h-6 rounded flex items-center justify-center font-mono text-xs font-bold px-1 flex-shrink-0" style="background-color: ${g.color}25; border: 1px solid ${g.color}; color: ${g.color};">
               ${escapeHtml(g.label)}
             </span>
-            <div class="flex flex-col">
-              <div class="font-mono text-slate-200 font-semibold flex items-center gap-2.5 text-sm">
+            <div class="flex flex-col min-w-0">
+              <div class="font-mono text-slate-200 font-semibold flex items-center flex-wrap gap-x-2.5 text-sm">
                 <span>#${rec.id}</span>
                 <span><span class="text-slate-400 text-[10px]">S:</span>${formatAngle3(rec.strike)}°</span>
                 <span><span class="text-slate-400 text-[10px]">D:</span>${rec.dip}° ${rec.cardinal}</span>
                 <span class="text-[10px] text-slate-400 font-normal">(${rec.quadrant})</span>
               </div>
-              <div class="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+              <div class="flex items-center flex-wrap gap-x-2 text-[11px] text-slate-500 mt-0.5">
                 <span>極:${formatAngle3(rec.poleTrend)}°/${rec.polePlunge}°</span>
                 <span>${rec.timeStr}</span>
                 ${rec.note ? `<span class="text-slate-300 bg-slate-800 px-1 rounded">${escapeHtml(rec.note)}</span>` : ''}
               </div>
+              <div class="text-[11px] font-mono mt-0.5">${locHtml}</div>
             </div>
           </div>
-          <button data-id="${rec.id}" class="btn-delete-rec text-slate-500 hover:text-red-400 p-1 rounded">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-            </svg>
-          </button>
+          <div class="flex items-center gap-0.5 flex-shrink-0">
+            ${located ? `<button type="button" data-map-id="${rec.id}" class="btn-map-rec text-sky-400 hover:text-sky-300 p-1.5 rounded" title="地図で測定場所を表示" aria-label="地図で測定場所を表示"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg></button>` : ''}
+            <button data-id="${rec.id}" class="btn-delete-rec text-slate-500 hover:text-red-400 p-1 rounded">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+              </svg>
+            </button>
+          </div>
         `;
         recordContainer.appendChild(card);
       });
+      recordContainer.scrollTop = prevScroll;
 
       document.querySelectorAll('.btn-delete-rec').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -2907,16 +2979,357 @@
       showToast('測定データを削除しました');
     }
 
+
+    /* =========================================================================
+       測定位置 (緯度経度) の記録と地図表示
+       ・記録時にGPSの緯度経度・精度を測定データへ保存 (取得に時間がかかる場合は後から自動で追記)
+       ・履歴の 📍 ボタンから Leaflet 地図 (地理院タイル / 航空写真 / OSM) で測定場所を表示
+       ・Leaflet は地図を初めて開いたときだけ読み込む (オフラインでも他の機能は影響なし)
+       ========================================================================= */
+    const pendingLoc = new Set();   // 位置取得待ちの記録 (timestamp)。保存はしない
+
+    function hasLocation(r) {
+      return !!r && Number.isFinite(r.lat) && Number.isFinite(r.lon);
+    }
+
+    function formatLatLon(lat, lon) {
+      return `${Math.abs(lat).toFixed(5)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(5)}°${lon >= 0 ? 'E' : 'W'}`;
+    }
+
+    function inJapan(lat, lon) {
+      return lat >= 20 && lat <= 46 && lon >= 122 && lon <= 154;
+    }
+
+    function setRecordLocation(rec, lat, lon, acc, time) {
+      rec.lat = Math.round(lat * 1e6) / 1e6;
+      rec.lon = Math.round(lon * 1e6) / 1e6;
+      rec.locAcc = Number.isFinite(acc) ? Math.round(acc) : null;
+      rec.locTime = new Date(time || Date.now()).toISOString();
+    }
+
+    function requestPosition(options) {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) { reject({ code: 0 }); return; }
+        navigator.geolocation.getCurrentPosition(resolve, reject, options);
+      });
+    }
+
+    const GEO_ERROR_MSG = {
+      0: 'この端末では位置情報を利用できません',
+      1: '位置情報の利用が許可されていません',
+      2: '現在地を取得できませんでした',
+      3: '位置情報の取得がタイムアウトしました'
+    };
+
+    /* 記録に緯度経度を付ける。直近(20秒以内)のGPS値があれば即時採用、なければ新規取得 (最大15秒) */
+    async function acquireLocationFor(rec, manual = false) {
+      const key = rec.timestamp;
+      if (pendingLoc.has(key)) return;
+
+      const g = state.gps;
+      if (!manual && Number.isFinite(g.latitude) && Number.isFinite(g.longitude) && g.fixedAt && Date.now() - g.fixedAt <= 20000) {
+        setRecordLocation(rec, g.latitude, g.longitude, g.accuracy, g.fixedAt);
+        saveRecords();
+        renderRecordList();
+        return;
+      }
+
+      pendingLoc.add(key);
+      renderRecordList();
+      try {
+        const pos = await requestPosition({ enableHighAccuracy: true, timeout: 15000, maximumAge: manual ? 0 : 10000 });
+        const { latitude, longitude, accuracy } = pos.coords;
+        state.gps.latitude = latitude;
+        state.gps.longitude = longitude;
+        state.gps.accuracy = accuracy;
+        state.gps.fixedAt = Date.now();
+        // 取得待ちの間に削除・番号振り直しがあっても対応できるよう timestamp で探す
+        const target = state.records.find(r => r.timestamp === key);
+        if (target) {
+          setRecordLocation(target, latitude, longitude, accuracy, Date.now());
+          saveRecords();
+          if (manual) showToast(`測定位置を記録しました (±${Math.round(accuracy)}m)`);
+        }
+      } catch (err) {
+        showToast(GEO_ERROR_MSG[err && err.code] || '位置情報を取得できませんでした', 'error');
+      } finally {
+        pendingLoc.delete(key);
+        renderRecordList();
+      }
+    }
+
+    /* ---- 地図 ---- */
+    const mapModal = document.getElementById('map-modal');
+    const mapInfoEl = document.getElementById('map-info');
+    const mapFallback = document.getElementById('map-fallback');
+    const mapTileNote = document.getElementById('map-tile-note');
+    const mapGoogleLink = document.getElementById('map-link-google');
+    const mapCopyBtn = document.getElementById('btn-map-copy');
+
+    const GSI_ATTR = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>';
+    const MAP_LAYERS = {
+      gsi:   { url: 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', opts: { attribution: GSI_ATTR, maxNativeZoom: 18, maxZoom: 20 } },
+      photo: { url: 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', opts: { attribution: GSI_ATTR, maxNativeZoom: 18, maxZoom: 20 } },
+      osm:   { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', opts: { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors', maxNativeZoom: 19, maxZoom: 20 } }
+    };
+    const LEAFLET_CSS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
+    const LEAFLET_JS = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+
+    const mapState = {
+      open: false,
+      map: null,
+      tile: null,
+      layerKey: null,
+      group: null,
+      accCircle: null,
+      markers: new Map(),     // timestamp -> { marker, rec }
+      selectedKey: null,
+      loading: null
+    };
+
+    function loadLeaflet() {
+      if (window.L) return Promise.resolve();
+      if (mapState.loading) return mapState.loading;
+      mapState.loading = new Promise((resolve, reject) => {
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = LEAFLET_CSS;
+        document.head.appendChild(css);
+        const sc = document.createElement('script');
+        sc.src = LEAFLET_JS;
+        sc.onload = () => (window.L ? resolve() : reject(new Error('Leaflet not available')));
+        sc.onerror = () => { mapState.loading = null; sc.remove(); reject(new Error('Leaflet load failed')); };
+        document.head.appendChild(sc);
+      });
+      return mapState.loading;
+    }
+
+    function updateMapLayerButtons() {
+      document.querySelectorAll('.btn-map-layer').forEach(btn => {
+        const on = btn.getAttribute('data-map-layer') === mapState.layerKey;
+        btn.className = 'btn-map-layer px-2 py-1 rounded border font-semibold whitespace-nowrap transition flex-shrink-0 ' +
+          (on ? 'keep-white bg-cyan-600 text-white border-cyan-500'
+              : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700');
+      });
+    }
+
+    function setMapLayer(key) {
+      const def = MAP_LAYERS[key];
+      if (!def) return;
+      mapState.layerKey = key;
+      updateMapLayerButtons();
+      if (!mapState.map || !window.L) return;
+      if (mapState.tile) mapState.tile.remove();
+      mapTileNote.classList.add('hidden');
+      mapState.tile = window.L.tileLayer(def.url, def.opts);
+      mapState.tile.on('tileerror', () => mapTileNote.classList.remove('hidden'));
+      mapState.tile.on('tileload', () => mapTileNote.classList.add('hidden'));
+      mapState.tile.addTo(mapState.map);
+    }
+
+    document.querySelectorAll('.btn-map-layer').forEach(btn => {
+      btn.addEventListener('click', () => setMapLayer(btn.getAttribute('data-map-layer')));
+    });
+
+    function ensureMap() {
+      if (mapState.map) return;
+      mapState.map = window.L.map('leaflet-map', { zoomControl: true, worldCopyJump: true, minZoom: 2 });
+      mapState.map.setView([36.5, 138], 5);
+      setMapLayer(mapState.layerKey || 'gsi');
+    }
+
+    function mapGroupOf(rec) {
+      return groups[rec.group] || { color: '#94a3b8', label: rec.groupLabel || rec.group };
+    }
+
+    function renderMapInfo() {
+      const sel = mapState.selectedKey ? state.records.find(r => r.timestamp === mapState.selectedKey) : null;
+      const total = state.records.filter(hasLocation).length;
+
+      if (hasLocation(sel)) {
+        const g = mapGroupOf(sel);
+        mapInfoEl.innerHTML = `
+          <div class="flex items-center gap-x-2.5 flex-wrap">
+            <span style="color:${g.color};font-weight:bold;">[${escapeHtml(g.label)}] #${sel.id}</span>
+            <span>走向 <b class="text-white">${formatAngle3(sel.strike)}°</b> (${escapeHtml(sel.quadrant)})</span>
+            <span>傾斜 <b class="text-white">${sel.dip}° ${escapeHtml(sel.cardinal)}</b></span>
+          </div>
+          <div class="mt-0.5 text-sky-300">📍${formatLatLon(sel.lat, sel.lon)}${Number.isFinite(sel.locAcc) ? ` <span class="text-slate-500">±${sel.locAcc}m</span>` : ''}</div>
+          <div class="text-[10px] text-slate-500">${escapeHtml(sel.timeStr || '')}${sel.note ? ' ・' + escapeHtml(sel.note) : ''}</div>`;
+        mapGoogleLink.href = `https://www.google.com/maps/search/?api=1&query=${sel.lat},${sel.lon}`;
+        mapGoogleLink.classList.remove('opacity-40', 'pointer-events-none');
+        mapCopyBtn.disabled = false;
+        mapCopyBtn.classList.remove('opacity-40');
+      } else {
+        mapInfoEl.innerHTML = `<div>位置情報のある測定 <b class="text-white">${total}</b> 地点</div>
+          <div class="text-[10px] text-slate-500">マーカーをタップすると測定値と座標を表示します</div>`;
+        mapGoogleLink.href = '#';
+        mapGoogleLink.classList.add('opacity-40', 'pointer-events-none');
+        mapCopyBtn.disabled = true;
+        mapCopyBtn.classList.add('opacity-40');
+      }
+    }
+
+    function applyMapSelection(key, pan) {
+      mapState.selectedKey = key || null;
+      const L = window.L;
+      if (mapState.accCircle) { mapState.accCircle.remove(); mapState.accCircle = null; }
+
+      mapState.markers.forEach((v, k) => {
+        const sel = (k === key);
+        v.marker.setStyle({ radius: sel ? 11 : 7, weight: sel ? 3 : 2, color: sel ? '#fbbf24' : '#ffffff' });
+        v.marker.unbindTooltip();
+        if (sel) {
+          const g = mapGroupOf(v.rec);
+          v.marker.bindTooltip(`${escapeHtml(g.label)} #${v.rec.id}`, { permanent: true, direction: 'top', offset: [0, -10] });
+          v.marker.bringToFront();
+        }
+      });
+
+      const picked = key ? mapState.markers.get(key) : null;
+      if (picked && L && mapState.map) {
+        const rec = picked.rec;
+        if (Number.isFinite(rec.locAcc) && rec.locAcc > 0 && rec.locAcc < 1000) {
+          const g = mapGroupOf(rec);
+          mapState.accCircle = L.circle([rec.lat, rec.lon], {
+            radius: rec.locAcc, color: g.color, weight: 1, fillColor: g.color, fillOpacity: 0.12, interactive: false
+          }).addTo(mapState.map);
+          mapState.accCircle.bringToBack();
+        }
+        if (pan) mapState.map.setView([rec.lat, rec.lon], 17);
+      }
+      renderMapInfo();
+    }
+
+    function renderMapMarkers() {
+      const L = window.L;
+      if (!L || !mapState.map) return;
+      if (mapState.group) mapState.group.remove();
+      mapState.markers.clear();
+      mapState.group = L.layerGroup().addTo(mapState.map);
+
+      state.records.filter(hasLocation).forEach(rec => {
+        const g = mapGroupOf(rec);
+        const marker = L.circleMarker([rec.lat, rec.lon], {
+          radius: 7, color: '#ffffff', weight: 2, fillColor: g.color, fillOpacity: 0.95
+        });
+        marker.on('click', () => applyMapSelection(rec.timestamp, false));
+        marker.addTo(mapState.group);
+        mapState.markers.set(rec.timestamp, { marker, rec });
+      });
+    }
+
+    function fitAllMarkers() {
+      const L = window.L;
+      const pts = state.records.filter(hasLocation).map(r => [r.lat, r.lon]);
+      if (!L || !mapState.map || pts.length === 0) return;
+      if (pts.length === 1) mapState.map.setView(pts[0], 17);
+      else mapState.map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 18 });
+    }
+
+    async function openMapModal(recId) {
+      const located = state.records.filter(hasLocation);
+      if (located.length === 0) {
+        showToast('位置情報のある測定データがありません', 'error');
+        return;
+      }
+      const target = (recId !== null && recId !== undefined) ? state.records.find(r => r.id === recId) : null;
+      mapState.selectedKey = hasLocation(target) ? target.timestamp : null;
+      mapState.open = true;
+      mapModal.classList.remove('hidden');
+      mapFallback.classList.add('hidden');
+      mapTileNote.classList.add('hidden');
+
+      if (!mapState.layerKey) {
+        const ref = hasLocation(target) ? target : located[located.length - 1];
+        mapState.layerKey = inJapan(ref.lat, ref.lon) ? 'gsi' : 'osm';
+      }
+      updateMapLayerButtons();
+      renderMapInfo();
+
+      try {
+        await loadLeaflet();
+      } catch (err) {
+        if (mapState.open) mapFallback.classList.remove('hidden');
+        return;
+      }
+      if (!mapState.open) return;
+      await new Promise(resolve => requestAnimationFrame(resolve));   // 表示後のサイズ確定を待つ
+      if (!mapState.open) return;
+
+      ensureMap();
+      mapState.map.invalidateSize();
+      renderMapMarkers();
+      if (mapState.selectedKey && mapState.markers.has(mapState.selectedKey)) {
+        applyMapSelection(mapState.selectedKey, true);
+      } else {
+        applyMapSelection(null, false);
+        fitAllMarkers();
+      }
+    }
+
+    function closeMapModal() {
+      mapState.open = false;
+      mapModal.classList.add('hidden');
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0;user-select:text;-webkit-user-select:text;';
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (__) {}
+        ta.remove();
+        return ok;
+      }
+    }
+
+    document.getElementById('btn-close-map').addEventListener('click', closeMapModal);
+    mapModal.addEventListener('click', (e) => { if (e.target === mapModal) closeMapModal(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && mapState.open) closeMapModal(); });
+    document.getElementById('btn-open-map-all').addEventListener('click', () => openMapModal(null));
+    document.getElementById('btn-map-fit-all').addEventListener('click', () => {
+      if (!mapState.map) return;
+      applyMapSelection(null, false);
+      fitAllMarkers();
+    });
+    mapCopyBtn.addEventListener('click', async () => {
+      const sel = mapState.selectedKey ? state.records.find(r => r.timestamp === mapState.selectedKey) : null;
+      if (!hasLocation(sel)) return;
+      const ok = await copyText(`${sel.lat.toFixed(6)}, ${sel.lon.toFixed(6)}`);
+      showToast(ok ? '座標をコピーしました' : 'コピーに失敗しました', ok ? 'success' : 'error');
+    });
+
+    // 履歴リスト内のボタン (地図表示 / 現在地の付与)
+    recordContainer.addEventListener('click', (e) => {
+      const mapBtn = e.target.closest('[data-map-id]');
+      if (mapBtn) {
+        openMapModal(parseInt(mapBtn.getAttribute('data-map-id'), 10));
+        return;
+      }
+      const geoBtn = e.target.closest('[data-geo-id]');
+      if (geoBtn) {
+        const rec = state.records.find(r => r.id === parseInt(geoBtn.getAttribute('data-geo-id'), 10));
+        if (rec) acquireLocationFor(rec, true);
+      }
+    });
+
     const btnExportMenu = document.getElementById('btn-export-menu');
     const exportModal = document.getElementById('export-modal');
     const btnExportCSV = document.getElementById('btn-export-csv');
     const btnExportXLSX = document.getElementById('btn-export-xlsx');
 
-    const EXPORT_HEADERS = ['ID', 'Group', 'Group_Name', 'Timestamp', 'Strike_RHR_deg', 'Strike_Quadrant', 'Dip_deg', 'DipDir_deg', 'Pole_Trend_deg', 'Pole_Plunge_deg', 'DipDir_Cardinal', 'Declination_deg', 'Note'];
+    const EXPORT_HEADERS = ['ID', 'Group', 'Group_Name', 'Timestamp', 'Strike_RHR_deg', 'Strike_Quadrant', 'Dip_deg', 'DipDir_deg', 'Pole_Trend_deg', 'Pole_Plunge_deg', 'DipDir_Cardinal', 'Declination_deg', 'Latitude_deg', 'Longitude_deg', 'GPS_Accuracy_m', 'Note'];
 
     function recordToRow(r) {
       const gName = (groups[r.group] && groups[r.group].label) || r.groupLabel || r.group;
-      return [r.id, r.group, gName, r.timestamp, r.strike, r.quadrant, r.dip, r.dipDir, r.poleTrend, r.polePlunge, r.cardinal, r.declination, r.note || ''];
+      return [r.id, r.group, gName, r.timestamp, r.strike, r.quadrant, r.dip, r.dipDir, r.poleTrend, r.polePlunge, r.cardinal, r.declination, hasLocation(r) ? r.lat : '', hasLocation(r) ? r.lon : '', Number.isFinite(r.locAcc) ? r.locAcc : '', r.note || ''];
     }
 
     function exportTimestamp() {
@@ -3042,7 +3455,7 @@
     }
 
     function buildSheetXml(rows) {
-      const widths = [6, 10, 14, 26, 16, 16, 9, 12, 14, 15, 15, 15, 30];
+      const widths = [6, 10, 14, 26, 16, 16, 9, 12, 14, 15, 15, 15, 14, 14, 15, 30];
       const cols = widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('');
       const body = [EXPORT_HEADERS, ...rows].map((row, ri) => {
         const cells = row.map((v, ci) => {
@@ -3519,6 +3932,7 @@
         state.gps.latitude = latitude;
         state.gps.longitude = longitude;
         state.gps.accuracy = accuracy;
+        state.gps.fixedAt = Date.now();
 
         gpsDeclinationStatus.textContent = `現在地 ${latitude.toFixed(4)}°, ${longitude.toFixed(4)}° — 偏角計算中…`;
 
