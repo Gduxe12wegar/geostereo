@@ -417,7 +417,7 @@
         <!-- Big Record Button with Group Indication -->
         <button id="btn-record" class="keep-white col-span-3 py-3 px-3 rounded-xl bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 hover:from-cyan-500 hover:to-blue-500 active:scale-[0.98] text-white font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-lg shadow-cyan-600/30 transition">
           <span class="w-3 h-3 rounded-full bg-white animate-pulse"></span>
-          <span class="keep-white">測定値を記録 (<span id="btn-record-group-name" class="keep-white">Loc. 1 "Y"</span>)</span>
+          <span class="keep-white">測定値を記録 (<span id="btn-record-group-name" class="keep-white">Loc.1</span>)</span>
         </button>
 
         <!-- Export Button (CSV / Excel を選択) -->
@@ -474,7 +474,7 @@
         <!-- Active Group Description & Memo snippet -->
         <div class="mt-1.5 flex items-center justify-between text-[10px] text-slate-400 bg-slate-950/70 px-2 py-1 rounded border border-slate-800">
           <div id="group-desc-text" class="text-cyan-300 font-medium truncate">
-            Loc. 1 "Y" (地点1): 測定地点・露頭 1
+            Loc.1 (地点1): 測定地点・露頭 1
           </div>
           <div class="flex items-center gap-1 flex-shrink-0 ml-1">
             <label for="input-note" class="text-slate-500 text-[9px]">メモ:</label>
@@ -850,34 +850,29 @@
   </div>
 
   <script type="module">
-    /* Default Groups Definition: Loc. 1 "Y", Loc. 1 "P", Loc. 2 "Y", Loc. 2 "P", ... Loc. 50 "Y", Loc. 50 "P" */
-    const LOC_COUNT = 50;
-    const LOC_TYPES = ['Y', 'P'];
-    const LEGACY_GROUP_IDS = ['Loc1', 'Loc2', 'Loc3'];   // 旧バージョンの既定グループ
-    const GROUPS_VERSION = 2;                             // 2 = 100グループ構成
+    /* Default Groups Definition: Loc.1, Loc.2, Loc.3 */
+    const DEFAULT_LOC_COUNT = 3;
+    const GROUPS_VERSION = 3;                             // 3 = 初期グループ Loc.1〜Loc.3 構成
     const DEFAULT_GROUPS = (() => {
-      const colors = ['#06b6d4', '#f59e0b', '#f43f5e', '#a855f7', '#10b981', '#3b82f6',
-                      '#ec4899', '#eab308', '#14b8a6', '#8b5cf6', '#fb923c', '#94a3b8'];
+      const colors = ['#06b6d4', '#f59e0b', '#f43f5e'];
       const out = {};
-      for (let n = 1; n <= LOC_COUNT; n++) {
-        LOC_TYPES.forEach((t, ti) => {
-          const id = `Loc${n}${t}`;
-          out[id] = {
-            id,
-            label: `Loc. ${n} "${t}"`,
-            sub: `地点${n}`,
-            desc: `Loc. ${n} "${t}" (地点${n}): 測定地点・露頭 ${n}`,
-            color: colors[(2 * (n - 1) + ti) % colors.length]
-          };
-        });
+      for (let n = 1; n <= DEFAULT_LOC_COUNT; n++) {
+        const id = `Loc${n}`;
+        out[id] = {
+          id,
+          label: `Loc.${n}`,
+          sub: `地点${n}`,
+          desc: `Loc.${n} (地点${n}): 測定地点・露頭 ${n}`,
+          color: colors[(n - 1) % colors.length]
+        };
       }
       return out;
     })();
 
     /* 保存済みグループを新構成へ移行する。
-       ・GROUPS_VERSION 2 で保存されたものはそのまま使う (ユーザーの削除・編集を尊重)
-       ・旧データ: 既定100グループを土台に、保存側の編集内容・独自グループを重ねる。
-         旧 Loc1〜Loc3 は測定データが残っている場合のみ、データ保全のため末尾に残す */
+       ・GROUPS_VERSION 3 で保存されたものはそのまま使う (ユーザーの削除・編集を尊重)
+       ・旧データ: 既定 Loc.1〜Loc.3 を土台に、保存側の編集内容・独自グループを重ねる。
+         旧バージョンが自動生成した Loc{n}Y / Loc{n}P は、測定データが残っている場合のみ残す */
     function migrateGroups(saved, records, savedVersion) {
       if (savedVersion === GROUPS_VERSION && saved && Object.keys(saved).length > 0) return saved;
       const merged = {};
@@ -887,7 +882,7 @@
       const used = new Set((records || []).map(r => r.group));
       Object.keys(saved || {}).forEach(id => {
         if (merged[id]) return;
-        if (LEGACY_GROUP_IDS.includes(id) && !used.has(id)) return;
+        if (/^Loc\d+[YP]$/.test(id) && !used.has(id)) return;
         merged[id] = saved[id];
       });
       return merged;
@@ -913,7 +908,7 @@
         accuracy: null,
         declinationLoaded: false
       },
-      activeGroup: 'Loc1Y',
+      activeGroup: 'Loc1',
       
       // Projection view toggles
       showPoles: true,
@@ -1312,7 +1307,7 @@
 
       // Ticks & N/E/S/W labels
       ctx.save();
-      ctx.font = 'bold 10px var(--font-sans)';
+      ctx.font = 'bold 10px Inter, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
@@ -1410,7 +1405,7 @@
 
       // 3. Draw Live (Current) Orientation
       if (state.current.dip >= 0) {
-        const activeGroupCfg = groups[state.activeGroup] || { color: '#06b6d4', label: 'Loc. 1 "Y"' };
+        const activeGroupCfg = groups[state.activeGroup] || { color: '#06b6d4', label: 'Loc.1' };
 
         if (state.showGreatCircles) {
           drawGreatCircle(cx, cy, R, state.current.strike, state.current.dip, activeGroupCfg.color, 2.4);
@@ -1964,10 +1959,10 @@
 
       // Cardinal Labels (N, E, S, W) + Nadir Marker
       const cardinals = [
-        { label: 'N', x: 0, y: 1.13, z: 0, color: '#ef4444', size: 'bold 13px var(--font-sans)' },
-        { label: 'E', x: 1.13, y: 0, z: 0, color: isClassic ? '#0f172a' : '#cbd5e1', size: 'bold 11px var(--font-sans)' },
-        { label: 'S', x: 0, y: -1.13, z: 0, color: isClassic ? '#0f172a' : '#cbd5e1', size: 'bold 11px var(--font-sans)' },
-        { label: 'W', x: -1.13, y: 0, z: 0, color: isClassic ? '#0f172a' : '#cbd5e1', size: 'bold 11px var(--font-sans)' }
+        { label: 'N', x: 0, y: 1.13, z: 0, color: '#ef4444', size: 'bold 13px Inter, -apple-system, sans-serif' },
+        { label: 'E', x: 1.13, y: 0, z: 0, color: isClassic ? '#0f172a' : '#cbd5e1', size: 'bold 11px Inter, -apple-system, sans-serif' },
+        { label: 'S', x: 0, y: -1.13, z: 0, color: isClassic ? '#0f172a' : '#cbd5e1', size: 'bold 11px Inter, -apple-system, sans-serif' },
+        { label: 'W', x: -1.13, y: 0, z: 0, color: isClassic ? '#0f172a' : '#cbd5e1', size: 'bold 11px Inter, -apple-system, sans-serif' }
       ];
       cardinals.forEach(c => {
         const pc = project(c.x, c.y, c.z);
@@ -2696,7 +2691,7 @@
 
     function setActiveGroup(groupId) {
       if (!groups[groupId]) {
-        groupId = Object.keys(groups)[0] || 'Loc1Y';
+        groupId = Object.keys(groups)[0] || 'Loc1';
       }
       state.activeGroup = groupId;
       const g = groups[groupId];
@@ -3755,7 +3750,7 @@
             applyTheme(parsed.lightMode, true);
           }
           if (!groups[state.activeGroup]) {
-            state.activeGroup = Object.keys(groups)[0] || 'Loc1Y';
+            state.activeGroup = Object.keys(groups)[0] || 'Loc1';
           }
           renderGroupSelectors();
           renderGroupFilters();
@@ -3789,7 +3784,7 @@
       renderGroupSelectors();
       renderGroupFilters();
       if (!groups[state.activeGroup]) {
-        state.activeGroup = Object.keys(groups)[0] || 'Loc1Y';
+        state.activeGroup = Object.keys(groups)[0] || 'Loc1';
       }
       setActiveGroup(state.activeGroup);
       resizeCanvas();
