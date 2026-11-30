@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#f1f5f9">
+  <meta name="theme-color" content="#080c14">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="GeoStereo">
@@ -24,7 +24,7 @@
 
     /* ===== 起動スプラッシュ (約0.5秒) ===== */
     #splash {
-      position: fixed; inset: 0; z-index: 9999;
+      position: fixed; inset: -2px; z-index: 9999;
       background: #080c14;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
       animation: splash-out 0.2s ease-in 0.95s forwards;
@@ -41,6 +41,17 @@
     @media (prefers-reduced-motion: reduce) {
       #splash, #splash * { animation-duration: 0.01s !important; animation-delay: 0s !important; }
       #splash { animation-delay: 0.95s !important; }
+    }
+
+    html { background-color: #080c14; }
+
+    /* iPhoneのステータスバー領域(ノッチ上部)を常に黒で覆う。
+       起動時・通常時ともに上部が白っぽく濁って見えるのを防ぐ */
+    #status-cover {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 9998;
+      height: env(safe-area-inset-top, 0px);
+      background: #080c14;
+      pointer-events: none;
     }
 
     body {
@@ -188,6 +199,8 @@
   </style>
 </head>
 <body class="light-mode min-h-screen flex flex-col justify-between selection:bg-cyan-500 selection:text-black">
+
+  <div id="status-cover" aria-hidden="true"></div>
 
   <!-- 起動スプラッシュ -->
   <div id="splash" aria-hidden="true">
@@ -885,6 +898,16 @@
           <span class="text-emerald-300 text-lg font-mono">Excel</span>
           <span class="text-[10px] font-normal text-slate-400">.xlsx (全データ＋グループ別シート)</span>
         </button>
+        <div class="col-span-2 rounded-xl bg-slate-800 border border-slate-700 p-2 flex flex-col gap-2">
+          <button id="btn-export-txt" type="button" class="py-3 rounded-lg bg-cyan-950/60 hover:bg-cyan-900/60 active:scale-[0.98] border border-cyan-700/70 text-slate-100 font-bold text-sm flex flex-col items-center gap-1 transition">
+            <span class="text-cyan-300 text-lg font-mono">TXT</span>
+            <span class="text-[10px] font-normal text-slate-400">.txt (Stereonet用: 走向 傾斜 / タブ区切り)</span>
+          </button>
+          <label class="flex items-center gap-2 text-[11px] text-slate-400">
+            <span class="shrink-0">TXTの出力対象</span>
+            <select id="export-txt-group" class="flex-1 min-w-0 bg-slate-950 text-slate-200 border border-slate-700 rounded-md px-2 py-1 text-xs"></select>
+          </label>
+        </div>
       </div>
     </div>
   </div>
@@ -1176,7 +1199,7 @@
 
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
-        metaTheme.setAttribute('content', state.lightMode ? '#f1f5f9' : '#080c14');
+        metaTheme.setAttribute('content', '#080c14'); // ステータスバー領域は常に黒
       }
 
       const sunIcon = document.getElementById('icon-theme-sun');
@@ -3886,6 +3909,7 @@
         return;
       }
       document.getElementById('export-count').textContent = state.records.length;
+      populateTxtGroupSelect();
       exportModal.classList.remove('hidden');
     });
     document.getElementById('btn-close-export').addEventListener('click', () => exportModal.classList.add('hidden'));
@@ -3898,6 +3922,51 @@
       downloadBlob(new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }), `GeoStereo_Made_by_Yuta_${exportTimestamp()}.csv`);
       exportModal.classList.add('hidden');
       showToast('CSVファイルを書き出しました');
+    });
+
+    /* ===== TXT 出力 (Stereonet 取り込み用) =====
+       Stereonet の "Import Data" で読める、ヘッダー無し・タブ区切りの
+       「走向(右手の法則) 傾斜」を1行1面で出力する。取り込み時のデータ種別は
+       Planes → Strike/Dip (RHR) を選択。 */
+    const btnExportTXT = document.getElementById('btn-export-txt');
+    const selectExportTxtGroup = document.getElementById('export-txt-group');
+
+    function populateTxtGroupSelect() {
+      const prev = selectExportTxtGroup.value;
+      selectExportTxtGroup.innerHTML = '';
+      const addOpt = (value, text) => {
+        const o = document.createElement('option');
+        o.value = value;
+        o.textContent = text;
+        selectExportTxtGroup.appendChild(o);
+      };
+      addOpt('__all__', `全グループ (${state.records.length}件)`);
+      Object.values(groups).forEach(g => {
+        const n = state.records.filter(r => r.group === g.id).length;
+        if (n > 0) addOpt(g.id, `${g.label} (${n}件)`);
+      });
+      if ([...selectExportTxtGroup.options].some(o => o.value === prev)) selectExportTxtGroup.value = prev;
+    }
+
+    function fmtAngle(v) {
+      return String(Math.round(Number(v) * 10) / 10);
+    }
+
+    btnExportTXT.addEventListener('click', () => {
+      const sel = selectExportTxtGroup.value || '__all__';
+      const recs = state.records.filter(r =>
+        (sel === '__all__' || r.group === sel) && Number.isFinite(Number(r.strike)) && Number.isFinite(Number(r.dip))
+      );
+      if (recs.length === 0) {
+        showToast('出力できるデータがありません', 'error');
+        return;
+      }
+      // BOMなし・タブ区切り・ヘッダー無し (Stereonet が最初の行を数値として読めるように)
+      const txt = recs.map(r => `${fmtAngle(r.strike)}\t${fmtAngle(r.dip)}`).join('\r\n') + '\r\n';
+      const gLabel = sel === '__all__' ? 'All' : ((groups[sel] && groups[sel].label) || sel).replace(/[\\/:*?"<>|\s]+/g, '_');
+      downloadBlob(new Blob([txt], { type: 'text/plain;charset=utf-8;' }), `GeoStereo_Stereonet_${gLabel}_${exportTimestamp()}.txt`);
+      exportModal.classList.add('hidden');
+      showToast(`TXTファイルを書き出しました (${recs.length}件)`);
     });
 
     /* ===== Excel (.xlsx) 出力: ライブラリ不要・オフライン動作 (非圧縮ZIPを自前生成) ===== */
